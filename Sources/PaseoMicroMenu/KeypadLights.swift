@@ -57,6 +57,14 @@ public struct LightAppearance: Hashable, Sendable {
         motion != .steady
     }
 
+    /// The time after which the light repeats, or `nil` for a steady light.
+    public var period: TimeInterval? {
+        switch motion {
+        case .steady: nil
+        case .pulse(_, let period), .run(let period), .cycle(let period): period
+        }
+    }
+
     /// Returns how strongly the light shows at a moment.
     ///
     /// - Parameters:
