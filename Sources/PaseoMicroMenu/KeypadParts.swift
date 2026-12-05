@@ -21,19 +21,48 @@ enum KeypadMetrics {
 struct TwinLight {
     let lightColor: LightColor
     let intensity: Double
+    /// Where a running light's bright spot is, as a fraction of a turn, or `nil` if it has none.
+    let runPosition: Double?
 
     init(_ appearance: LightAppearance, at time: TimeInterval, reduceMotion: Bool) {
         lightColor = appearance.color(at: time, reduceMotion: reduceMotion)
         intensity = appearance.intensity(at: time, reduceMotion: reduceMotion)
+        runPosition = appearance.runPosition(at: time, reduceMotion: reduceMotion)
     }
 
     var color: Color { Color(rgb: lightColor) }
 }
 
+/// Draws a light's parts of the drawing, on every frame while the light changes.
+///
+/// Only these parts follow the clock, so that the rest of the drawing does not redraw with each frame.
+/// A steady light, Reduce Motion, or a fixed moment from `keypadLightTime` draws the parts once.
+struct LightTimeline<Content: View>: View {
+    let appearance: LightAppearance
+    @ViewBuilder let content: (TwinLight) -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.keypadLightTime) private var fixedTime
+
+    init(_ appearance: LightAppearance, @ViewBuilder content: @escaping (TwinLight) -> Content) {
+        self.appearance = appearance
+        self.content = content
+    }
+
+    var body: some View {
+        if fixedTime == nil, appearance.isAnimated, !reduceMotion {
+            TimelineView(.animation) { context in
+                content(TwinLight(appearance, at: context.date.timeIntervalSinceReferenceDate, reduceMotion: false))
+            }
+        } else {
+            content(TwinLight(appearance, at: fixedTime ?? 0, reduceMotion: reduceMotion))
+        }
+    }
+}
+
 /// The body, the plate, the light ring, the outer glow, and the plate's screws.
 struct KeypadShell: View {
-    let ring: TwinLight?
-    let runPosition: Double?
+    let ring: LightAppearance?
     let increasedContrast: Bool
     let darkMenu: Bool
 
@@ -42,15 +71,17 @@ struct KeypadShell: View {
         let plateShape = RoundedRectangle(cornerRadius: KeypadMetrics.plateCorner, style: .continuous)
         ZStack {
             if let ring {
-                // Two blurs, wide and tight, fade to nothing inside the view's margin.
-                bodyShape.fill(ring.color)
-                    .frame(width: KeypadMetrics.body, height: KeypadMetrics.body)
-                    .blur(radius: 9)
-                    .opacity(ring.intensity * (darkMenu ? 0.8 : 0.95))
-                bodyShape.fill(ring.color)
-                    .frame(width: KeypadMetrics.body + 2, height: KeypadMetrics.body + 2)
-                    .blur(radius: 3)
-                    .opacity(ring.intensity * 0.5)
+                LightTimeline(ring) { ring in
+                    // Two blurs, wide and tight, fade to nothing inside the view's margin.
+                    bodyShape.fill(ring.color)
+                        .frame(width: KeypadMetrics.body, height: KeypadMetrics.body)
+                        .blur(radius: 9)
+                        .opacity(ring.intensity * (darkMenu ? 0.8 : 0.95))
+                    bodyShape.fill(ring.color)
+                        .frame(width: KeypadMetrics.body + 2, height: KeypadMetrics.body + 2)
+                        .blur(radius: 3)
+                        .opacity(ring.intensity * 0.5)
+                }
             }
             bodyShape
                 .fill(.black.opacity(darkMenu ? 0.5 : 0.28))
@@ -83,23 +114,25 @@ struct KeypadShell: View {
         let size = KeypadMetrics.plate + 2
         shape.strokeBorder(gray(increasedContrast ? 0.42 : 0.24), lineWidth: 1.75).frame(width: size, height: size)
         if let ring {
-            shape.strokeBorder(ring.color, lineWidth: 3).frame(width: size, height: size)
-                .blur(radius: 2.5)
-                .opacity(ring.intensity * 0.55)
-            if let runPosition {
-                shape.strokeBorder(
-                    AngularGradient(
-                        colors: [ring.color.opacity(0.15), ring.color.opacity(0.15), ring.color],
-                        center: .center,
-                        angle: .degrees(runPosition * 360)
-                    ),
-                    lineWidth: 1.75
-                )
-                .frame(width: size, height: size)
-                .opacity(ring.intensity)
-            } else {
-                shape.strokeBorder(ring.color, lineWidth: 1.75).frame(width: size, height: size)
+            LightTimeline(ring) { ring in
+                shape.strokeBorder(ring.color, lineWidth: 3).frame(width: size, height: size)
+                    .blur(radius: 2.5)
+                    .opacity(ring.intensity * 0.55)
+                if let runPosition = ring.runPosition {
+                    shape.strokeBorder(
+                        AngularGradient(
+                            colors: [ring.color.opacity(0.15), ring.color.opacity(0.15), ring.color],
+                            center: .center,
+                            angle: .degrees(runPosition * 360)
+                        ),
+                        lineWidth: 1.75
+                    )
+                    .frame(width: size, height: size)
                     .opacity(ring.intensity)
+                } else {
+                    shape.strokeBorder(ring.color, lineWidth: 1.75).frame(width: size, height: size)
+                        .opacity(ring.intensity)
+                }
             }
         }
     }
@@ -142,20 +175,22 @@ private struct Hexagon: Shape {
 
 /// The light under an opaque keycap, which shows around its edge.
 struct KeyGlow: View {
-    let light: TwinLight
+    let light: LightAppearance
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        shape.fill(light.color)
-            .padding(-1.5)
-            .blur(radius: 2.5)
-            .opacity(light.intensity)
+        LightTimeline(light) { light in
+            shape.fill(light.color)
+                .padding(-1.5)
+                .blur(radius: 2.5)
+                .opacity(light.intensity)
+        }
     }
 }
 
 /// A soft black keycap with a shallow dished center; a frosted one shows its light through the whole cap.
 struct KeycapView: View {
-    let light: TwinLight?
+    let light: LightAppearance?
     let frosted: Bool
     let pressed: Bool
     let label: String?
@@ -214,7 +249,9 @@ struct KeycapView: View {
                 }
                 .padding(4)
             if let light {
-                shape.strokeBorder(light.color, lineWidth: 1).opacity(light.intensity * 0.7)
+                LightTimeline(light) { light in
+                    shape.strokeBorder(light.color, lineWidth: 1).opacity(light.intensity * 0.7)
+                }
             }
             if increasedContrast {
                 shape.strokeBorder(.white.opacity(light == nil ? 0.4 : 0.2), lineWidth: 1)
@@ -223,20 +260,23 @@ struct KeycapView: View {
     }
 
     private func frostedFace(_ shape: RoundedRectangle, _ dish: RoundedRectangle) -> some View {
-        let intensity = light?.intensity ?? 0
-        return ZStack {
-            shape.fill(gray(0.44 + 0.46 * intensity))
+        ZStack {
             if let light {
-                shape.fill(light.color).opacity(0.3 * intensity + 0.1)
-                shape.fill(
-                    RadialGradient(
-                        colors: [light.color, light.color.opacity(0)],
-                        center: .center,
-                        startRadius: 1,
-                        endRadius: 18
+                LightTimeline(light) { light in
+                    shape.fill(gray(0.44 + 0.46 * light.intensity))
+                    shape.fill(light.color).opacity(0.3 * light.intensity + 0.1)
+                    shape.fill(
+                        RadialGradient(
+                            colors: [light.color, light.color.opacity(0)],
+                            center: .center,
+                            startRadius: 1,
+                            endRadius: 18
+                        )
                     )
-                )
-                .opacity(intensity)
+                    .opacity(light.intensity)
+                }
+            } else {
+                shape.fill(gray(0.44))
             }
             dish.strokeBorder(.white.opacity(0.28), lineWidth: 1).padding(4)
             shape.strokeBorder(.white.opacity(increasedContrast ? 0.9 : 0.55), lineWidth: 1)
