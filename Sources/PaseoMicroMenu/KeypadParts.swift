@@ -119,16 +119,20 @@ struct KeypadShell: View {
                     .blur(radius: 2.5)
                     .opacity(ring.intensity * 0.55)
                 if let runPosition = ring.runPosition {
-                    shape.strokeBorder(
-                        AngularGradient(
-                            colors: [ring.color.opacity(0.15), ring.color.opacity(0.15), ring.color],
-                            center: .center,
-                            angle: .degrees(runPosition * 360)
-                        ),
-                        lineWidth: 1.75
-                    )
-                    .frame(width: size, height: size)
-                    .opacity(ring.intensity)
+                    // The spot turns a gradient that is drawn once, under the ring's outline as a mask,
+                    // so that each frame changes only the gradient's rotation.
+                    Rectangle()
+                        .fill(
+                            AngularGradient(
+                                colors: [ring.color.opacity(0.15), ring.color.opacity(0.15), ring.color],
+                                center: .center
+                            )
+                        )
+                        .frame(width: size * 1.5, height: size * 1.5)
+                        .rotationEffect(.degrees(runPosition * 360))
+                        .frame(width: size, height: size)
+                        .mask { shape.strokeBorder(lineWidth: 1.75) }
+                        .opacity(ring.intensity)
                 } else {
                     shape.strokeBorder(ring.color, lineWidth: 1.75).frame(width: size, height: size)
                         .opacity(ring.intensity)
