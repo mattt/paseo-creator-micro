@@ -31,8 +31,6 @@ public struct KeypadView: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.keypadLightTime) private var fixedTime
 
     /// Creates a drawing.
     ///
@@ -81,37 +79,29 @@ public struct KeypadView: View {
     /// The drawing.
     public var body: some View {
         let state = KeypadLightState(lights: lights, lightableKeys: lightableKeys, connected: connected)
-        Group {
-            if let fixedTime {
-                drawing(state, at: fixedTime)
-            } else {
-                TimelineView(.animation(minimumInterval: 1 / 24, paused: !state.isAnimated || reduceMotion)) {
-                    drawing(state, at: $0.date.timeIntervalSinceReferenceDate)
-                }
-            }
-        }
-        .frame(width: KeypadMetrics.outer, height: KeypadMetrics.outer)
-        .frame(maxWidth: .infinity)
-        .opacity(connected ? 1 : contrast == .increased ? 0.8 : 0.6)
-        .accessibilityElement(children: onTap == nil ? .ignore : .contain)
-        .accessibilityLabel(
-            KeyDescription.summary(lights: lights, lightableKeys: lightableKeys, connected: connected)
-        )
+        // Each light's parts follow the clock on their own, so that the rest of the drawing does not redraw.
+        drawing(state)
+            .frame(width: KeypadMetrics.outer, height: KeypadMetrics.outer)
+            .frame(maxWidth: .infinity)
+            .opacity(connected ? 1 : contrast == .increased ? 0.8 : 0.6)
+            .accessibilityElement(children: onTap == nil ? .ignore : .contain)
+            .accessibilityLabel(
+                KeyDescription.summary(lights: lights, lightableKeys: lightableKeys, connected: connected)
+            )
     }
 
-    private func drawing(_ state: KeypadLightState, at time: TimeInterval) -> some View {
+    private func drawing(_ state: KeypadLightState) -> some View {
         ZStack {
             KeypadShell(
-                ring: state.ring.map { TwinLight($0, at: time, reduceMotion: reduceMotion) },
-                runPosition: state.ring?.runPosition(at: time, reduceMotion: reduceMotion),
+                ring: state.ring,
                 increasedContrast: contrast == .increased,
                 darkMenu: colorScheme == .dark
             )
             grid { slot in
-                glow(slot, state, at: time)
+                glow(slot, state)
             }
             grid { slot in
-                part(slot, state, at: time)
+                part(slot, state)
             }
         }
     }
@@ -133,26 +123,24 @@ public struct KeypadView: View {
         return KeypadMetrics.key
     }
 
-    private func light(of slot: Slot, _ state: KeypadLightState, at time: TimeInterval) -> TwinLight? {
-        let appearance: LightAppearance? =
-            switch slot {
-            case .key(let key): state.key(key)
-            case .double(let first, let second): state.key(first, second)
-            case .knob, .joystick, .badge: nil
-            }
-        return appearance.map { TwinLight($0, at: time, reduceMotion: reduceMotion) }
+    private func light(of slot: Slot, _ state: KeypadLightState) -> LightAppearance? {
+        switch slot {
+        case .key(let key): state.key(key)
+        case .double(let first, let second): state.key(first, second)
+        case .knob, .joystick, .badge: nil
+        }
     }
 
     /// The light under and around a keycap, drawn below every keycap so that it does not fall on a neighbor.
     @ViewBuilder
-    private func glow(_ slot: Slot, _ state: KeypadLightState, at time: TimeInterval) -> some View {
-        if let light = light(of: slot, state, at: time) {
+    private func glow(_ slot: Slot, _ state: KeypadLightState) -> some View {
+        if let light = light(of: slot, state) {
             KeyGlow(light: light)
         }
     }
 
     @ViewBuilder
-    private func part(_ slot: Slot, _ state: KeypadLightState, at time: TimeInterval) -> some View {
+    private func part(_ slot: Slot, _ state: KeypadLightState) -> some View {
         switch slot {
         case .knob:
             KnobView()
@@ -161,25 +149,25 @@ public struct KeypadView: View {
         case .badge:
             BadgeView(connected: connected, increasedContrast: contrast == .increased)
         case .key(let key):
-            keycap(key, second: nil, label: KeyDescription.number(key), light: light(of: slot, state, at: time))
+            keycap(key, second: nil, label: KeyDescription.number(key), light: light(of: slot, state))
         case .double(let first, let second):
             keycap(
                 first,
                 second: second,
                 label: "\(KeyDescription.number(first))–\(KeyDescription.number(second))",
-                light: light(of: slot, state, at: time)
+                light: light(of: slot, state)
             )
         }
     }
 
     @ViewBuilder
-    private func keycap(_ key: Int, second: Int?, label: String, light: TwinLight?) -> some View {
+    private func keycap(_ key: Int, second: Int?, label: String, light: LightAppearance?) -> some View {
         let lightable = lightableKeys?.contains(key) ?? true
         let description = KeyDescription.text(
             key: key,
             name: label,
             light: lights.light(forKey: key),
-            shown: light?.lightColor,
+            shown: light?.color,
             lightable: lightable
         )
         let cap = KeycapView(

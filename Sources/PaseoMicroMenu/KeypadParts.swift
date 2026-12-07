@@ -21,10 +21,13 @@ enum KeypadMetrics {
 struct TwinLight {
     let lightColor: LightColor
     let intensity: Double
+    /// Where a running light's bright spot is, as a fraction of a turn, or `nil` if it has none.
+    let runPosition: Double?
 
     init(_ appearance: LightAppearance, at time: TimeInterval, reduceMotion: Bool) {
         lightColor = appearance.color(at: time, reduceMotion: reduceMotion)
         intensity = appearance.intensity(at: time, reduceMotion: reduceMotion)
+        runPosition = appearance.runPosition(at: time, reduceMotion: reduceMotion)
     }
 
     var color: Color { Color(rgb: lightColor) }
@@ -32,10 +35,11 @@ struct TwinLight {
 
 /// The body, the plate, the light ring, the outer glow, and the plate's screws.
 struct KeypadShell: View {
-    let ring: TwinLight?
-    let runPosition: Double?
+    let ring: LightAppearance?
     let increasedContrast: Bool
     let darkMenu: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let bodyShape = RoundedRectangle(cornerRadius: KeypadMetrics.bodyCorner, style: .continuous)
@@ -43,14 +47,16 @@ struct KeypadShell: View {
         ZStack {
             if let ring {
                 // Two blurs, wide and tight, fade to nothing inside the view's margin.
-                bodyShape.fill(ring.color)
-                    .frame(width: KeypadMetrics.body, height: KeypadMetrics.body)
-                    .blur(radius: 9)
-                    .opacity(ring.intensity * (darkMenu ? 0.8 : 0.95))
-                bodyShape.fill(ring.color)
-                    .frame(width: KeypadMetrics.body + 2, height: KeypadMetrics.body + 2)
-                    .blur(radius: 3)
-                    .opacity(ring.intensity * 0.5)
+                LightPart(ring, opacity: LightOpacity(scale: darkMenu ? 0.8 : 0.95), margin: 30) { color in
+                    bodyShape.fill(color)
+                        .frame(width: KeypadMetrics.body, height: KeypadMetrics.body)
+                        .blur(radius: 9)
+                }
+                LightPart(ring, opacity: LightOpacity(scale: 0.5), margin: 12) { color in
+                    bodyShape.fill(color)
+                        .frame(width: KeypadMetrics.body + 2, height: KeypadMetrics.body + 2)
+                        .blur(radius: 3)
+                }
             }
             bodyShape
                 .fill(.black.opacity(darkMenu ? 0.5 : 0.28))
@@ -83,23 +89,17 @@ struct KeypadShell: View {
         let size = KeypadMetrics.plate + 2
         shape.strokeBorder(gray(increasedContrast ? 0.42 : 0.24), lineWidth: 1.75).frame(width: size, height: size)
         if let ring {
-            shape.strokeBorder(ring.color, lineWidth: 3).frame(width: size, height: size)
-                .blur(radius: 2.5)
-                .opacity(ring.intensity * 0.55)
-            if let runPosition {
-                shape.strokeBorder(
-                    AngularGradient(
-                        colors: [ring.color.opacity(0.15), ring.color.opacity(0.15), ring.color],
-                        center: .center,
-                        angle: .degrees(runPosition * 360)
-                    ),
-                    lineWidth: 1.75
-                )
-                .frame(width: size, height: size)
-                .opacity(ring.intensity)
+            LightPart(ring, opacity: LightOpacity(scale: 0.55), margin: 10) { color in
+                shape.strokeBorder(color, lineWidth: 3).frame(width: size, height: size)
+                    .blur(radius: 2.5)
+            }
+            if ring.runPosition(at: 0, reduceMotion: reduceMotion) != nil {
+                // The spot turns a gradient that is drawn once, under the ring's outline as a mask.
+                RunningSpot(ring, size: size) { shape.strokeBorder(lineWidth: 1.75) }
             } else {
-                shape.strokeBorder(ring.color, lineWidth: 1.75).frame(width: size, height: size)
-                    .opacity(ring.intensity)
+                LightPart(ring, opacity: LightOpacity(scale: 1)) { color in
+                    shape.strokeBorder(color, lineWidth: 1.75).frame(width: size, height: size)
+                }
             }
         }
     }
@@ -142,20 +142,21 @@ private struct Hexagon: Shape {
 
 /// The light under an opaque keycap, which shows around its edge.
 struct KeyGlow: View {
-    let light: TwinLight
+    let light: LightAppearance
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        shape.fill(light.color)
-            .padding(-1.5)
-            .blur(radius: 2.5)
-            .opacity(light.intensity)
+        LightPart(light, opacity: LightOpacity(scale: 1), margin: 10) { color in
+            shape.fill(color)
+                .padding(-1.5)
+                .blur(radius: 2.5)
+        }
     }
 }
 
 /// A soft black keycap with a shallow dished center; a frosted one shows its light through the whole cap.
 struct KeycapView: View {
-    let light: TwinLight?
+    let light: LightAppearance?
     let frosted: Bool
     let pressed: Bool
     let label: String?
@@ -214,7 +215,9 @@ struct KeycapView: View {
                 }
                 .padding(4)
             if let light {
-                shape.strokeBorder(light.color, lineWidth: 1).opacity(light.intensity * 0.7)
+                LightPart(light, opacity: LightOpacity(scale: 0.7)) { color in
+                    shape.strokeBorder(color, lineWidth: 1)
+                }
             }
             if increasedContrast {
                 shape.strokeBorder(.white.opacity(light == nil ? 0.4 : 0.2), lineWidth: 1)
@@ -223,23 +226,49 @@ struct KeycapView: View {
     }
 
     private func frostedFace(_ shape: RoundedRectangle, _ dish: RoundedRectangle) -> some View {
-        let intensity = light?.intensity ?? 0
-        return ZStack {
-            shape.fill(gray(0.44 + 0.46 * intensity))
+        ZStack {
             if let light {
-                shape.fill(light.color).opacity(0.3 * intensity + 0.1)
-                shape.fill(
-                    RadialGradient(
-                        colors: [light.color, light.color.opacity(0)],
-                        center: .center,
-                        startRadius: 1,
-                        endRadius: 18
+                FrostedFace(light: light, shape: shape)
+                LightPart(light, opacity: LightOpacity(scale: 0.3, offset: 0.1)) { color in
+                    shape.fill(color)
+                }
+                LightPart(light, opacity: LightOpacity(scale: 1)) { color in
+                    shape.fill(
+                        RadialGradient(
+                            colors: [color, color.opacity(0)],
+                            center: .center,
+                            startRadius: 1,
+                            endRadius: 18
+                        )
                     )
-                )
-                .opacity(intensity)
+                }
+            } else {
+                shape.fill(gray(0.44))
             }
             dish.strokeBorder(.white.opacity(0.28), lineWidth: 1).padding(4)
             shape.strokeBorder(.white.opacity(increasedContrast ? 0.9 : 0.55), lineWidth: 1)
+        }
+    }
+}
+
+/// The frosted keycap's face, which lightens from gray 0.44 to gray 0.9 with the light's intensity.
+private struct FrostedFace: View {
+    let light: LightAppearance
+    let shape: RoundedRectangle
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.keypadLightTime) private var fixedTime
+
+    var body: some View {
+        if light.animatesLayers(fixedTime: fixedTime, reduceMotion: reduceMotion) {
+            // Core Animation fades a lighter face over the dark one.
+            shape.fill(gray(0.44))
+            LightPart(light, opacity: LightOpacity(scale: 1), tint: gray(0.9)) { color in
+                shape.fill(color)
+            }
+        } else {
+            let intensity = TwinLight(light, at: fixedTime ?? 0, reduceMotion: reduceMotion).intensity
+            shape.fill(gray(0.44 + 0.46 * intensity))
         }
     }
 }

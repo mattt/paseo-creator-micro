@@ -56,6 +56,16 @@ struct KeypadLightsTests {
         #expect(appearance(effect: .breathing, speed: 1)?.motion == .pulse(floor: 0.2, period: 2))
     }
 
+    @Test("An animated light repeats after its period")
+    func period() throws {
+        #expect(appearance(effect: .solid)?.period == nil)
+        #expect(appearance(effect: .breathing)?.period == 4)
+        #expect(appearance(effect: .snake)?.period == 4)
+        #expect(appearance(effect: .rainbow)?.period == 8)
+        let light = try #require(appearance(effect: .breathing))
+        #expect(abs(light.intensity(at: 1, reduceMotion: false) - light.intensity(at: 5, reduceMotion: false)) < 1e-9)
+    }
+
     @Test("Breathing pulses between its floor and its full intensity")
     func pulse() throws {
         let light = try #require(appearance(effect: .breathing))
