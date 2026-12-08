@@ -6,7 +6,7 @@ The six top keys can navigate, select recent agents, or select workspaces.
 The settings show each key's current light and action.
 
 See the repository README for [installation and requirements](../README.md#install),
-[keypad layers](../README.md#keypad-layers-and-experimental-features),
+[keypad layers](../README.md#keypad-layers),
 and [default bindings](../README.md#keys-and-default-bindings).
 This document covers selection, action behavior, settings, and plugin development.
 
@@ -18,7 +18,8 @@ and sends light updates back.
 PaseoMicro owns the keypad's USB connection, opens `paseo://` agent links,
 sends keyboard shortcuts, and scrolls Paseo's window.
 Without the app, the plugin waits and reconnects when it starts.
-See [Bridge and MCP](../README.md#bridge-and-mcp) for the socket and protocol.
+When you reconnect the keypad or wake your Mac, the app restores the connection and lights.
+The plugin uses the local socket and Paseo CLI without making network connections.
 
 Apart from reading state and updating lights, actions require keypad input.
 Each input uses the binding, workspace, and agent selected when it arrives.
@@ -34,8 +35,7 @@ Opening Paseo on this Mac is enough to connect.
 
 **Keypad > Top keys** chooses Navigation, Recent agents, Workspaces,
 Pinned workspaces, or Off.
-The [main configuration guide](../README.md#configuration) describes the modes
-and how to open settings.
+See [Settings](../README.md#settings) for how to open the plugin settings.
 
 ### Navigation
 
@@ -58,7 +58,7 @@ else the last place opened with the keypad.
 Without either, next project opens the first project and previous project the last.
 Workspace shortcuts do not report which workspace Paseo opened,
 so they do not update the keypad's selection.
-See [Plugin API limits](../README.md#plugin-api-limits) for navigation limits.
+See [History](#history) for what the keypad remembers.
 
 ### Recent agents
 
@@ -95,11 +95,11 @@ if still available in that workspace, else the agent chosen by these rules.
 Stop, thinking, prompts, approve, and deny use that target when the input arrives.
 Subagents cannot be targets unless **Include subagents** is on.
 
-Without a selected workspace, these actions use the fallback described in the
-[main configuration guide](../README.md#configuration).
+Without a selected workspace, these actions target the next agent that needs action
+or, if none needs action, the most recently active agent.
 Choosing a fallback agent does not select its workspace.
 **Open selected workspace** still requires a selection.
-Set **Agents > Without a selected workspace** to "No agent"
+Set **Agents > With no workspace selected** to "No agent"
 to disable the fallback.
 
 The plugin stores its selected workspace in PaseoMicro's memory.
@@ -202,8 +202,9 @@ opening a new place after going back discards it.
 If a recorded agent is gone, history opens the workspace's most relevant agent.
 It skips places whose workspaces are archived or have no eligible agents.
 History starts empty when the plugin starts.
-Its size and the events it cannot observe are listed under
-[Plugin API limits](../README.md#plugin-api-limits).
+It keeps up to 50 places opened with the keypad.
+Paseo 0.13 doesn't report the window's workspace to plugins,
+so workspace shortcuts don't update history.
 
 ### Dictation and scrolling
 
@@ -211,8 +212,10 @@ A push-to-talk release does nothing if its press was missed or failed,
 or if Submit already stopped dictation.
 Inputs without a release, such as dial turns, toggle dictation.
 The dial click acts on release, so binding it to push to talk also toggles dictation.
+No input toggles voice mode by default.
 
-Grouped keys use the first key's binding.
+Grouped keys use the first key's binding,
+from the first switch closing to the last switch opening.
 Under **Advanced > Double-wide keycaps**, turn on a pair of neighboring keys
 to join them under one keycap, or turn it off to separate them.
 The `keyGroups` setting stores these groups.
@@ -222,9 +225,9 @@ combine into that scroll, up to 100 lines.
 PaseoMicro scrolls the frontmost Paseo window at the configured position,
 40% from the top by default.
 The click's bounded jump uses a 1,000-line burst.
-See [default bindings](../README.md#keys-and-default-bindings)
-for step sizes and [Plugin API limits](../README.md#plugin-api-limits)
-for jump limits.
+Clicks during a pending jump are ignored.
+Upward bursts caused Paseo's conversation list to crash and have no default binding.
+See [default bindings](../README.md#keys-and-default-bindings) for step sizes.
 
 ### Thinking levels
 
@@ -248,8 +251,7 @@ If the name contains only letters, it next tries the first model in provider ord
 whose ID is `<provider>-<name>` or starts with `<provider>-<name>-`.
 When neither name is present, it uses the provider's default model.
 If no model matches, the change fails and reports the error.
-Model switching limits are described in the
-[repository README](../README.md#plugin-api-limits).
+Paseo has no supported plugin API to change an existing agent's model or fork it.
 
 ### Radial menu and joystick prompts
 
@@ -273,8 +275,10 @@ Actions are checked again before execution.
 Under **Joystick**, select a choice in the ring to edit its icon,
 label, color, action, and prompt, or to turn the menu off.
 Icons come from the supplied SF Symbols list.
-The [default binding guide](../README.md#keys-and-default-bindings)
-gives the directions and selection gestures.
+Clockwise from up, the defaults are Back, Test, Continue, Commit, Forward,
+Review, Stop, and Summary.
+See the [default binding guide](../README.md#keys-and-default-bindings)
+for selection gestures.
 The default prompt text is:
 
 | Choice   | Prompt                                         |
@@ -287,21 +291,23 @@ The default prompt text is:
 
 While the radial menu is on, the four directional prompt bindings remain stored
 but do not fire.
-With it off, a direction sends its prompt once when the stick passes
+These prompts start empty.
+With the menu off, a direction sends its prompt once when the stick passes
 60% of its travel.
 It can fire again after the stick returns to the center.
 The plugin reads direction from the angle.
 
 Input layers can supply angle events (`kb.radial`) or cardinal sector codes:
 `AG15` down, `AG16` left, `AG17` up, and `AG18` right.
+Paseo Micro recognizes input layers by the `KV_OAI_` codes in `keymap.json`.
+On other layers it shows a warning and you can't control Paseo.
 For hardware and firmware restrictions, see
-[keypad layers](../README.md#keypad-layers-and-experimental-features).
+[keypad layers](../README.md#keypad-layers).
 
 ## Settings
 
-The [configuration guide](../README.md#configuration) explains where to open
-settings and assign inputs.
-The plugin's settings are grouped as follows:
+The repository README explains [how to open the settings](../README.md#settings).
+They are grouped as follows:
 
 | Group                   | Controls                                                                                                                         |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -321,6 +327,13 @@ Each action key can show the next agent's state or use the general key backlight
 individual key lights depend on the input layer.
 The thinking meter has separate styles for lit and unlit keys.
 The failure flash has its own style.
+
+The connection settings are under **Advanced**.
+**Paseo Micro address** is the path of the app's socket,
+by default `~/Library/Application Support/PaseoMicro/bridge.sock`.
+If you start the app with `PASEO_MICRO_BRIDGE_SOCKET` set, enter the same path there.
+Unless you set **Paseo command-line tool**, the plugin looks for `paseo` on `PATH`,
+then at `/Applications/Paseo.app/Contents/Resources/bin/paseo`.
 
 ### Saved settings
 
@@ -383,15 +396,17 @@ Fix or reset the stored settings to restore actions.
 
 ### Commands and status
 
-The [configuration guide](../README.md#configuration) lists the pin commands
-and composer commands.
+Use Command Center to pin or unpin a workspace on keys 1–6,
+or use `/keypad-pin-workspace <1-6>` and `/keypad-unpin-workspace` in the composer.
 Pins apply to Workspaces and Pinned workspaces modes.
 **Creator Micro: unpin all keys** clears all pins.
 **Creator Micro: reconnect to Paseo Micro** reconnects immediately,
 replacing a connection that is still waiting for PaseoMicro to answer.
 
-The sidebar footer shows the state of the agent that key 7 opens next, such as "Needs input",
+The sidebar footer uses Paseo's words for the state of the agent that key 7 opens next,
+such as "Needs input",
 with a dot in that state's light color, or says "Keypad ready".
+It dims when the keypad isn't working.
 Click it to open a modal with that agent's name, a live picture of the keypad,
 a numbered list of what each key does, the top-key mode, the underglow,
 and a button that opens these settings.
@@ -441,4 +456,7 @@ Run `npm ci` in `Plugin/` first; the harness uses the plugin's React.
 
 [bridge-protocol.ts](server/bridge-protocol.ts) and
 [BridgeProtocol.swift](../Sources/PaseoMicroCore/BridgeProtocol.swift)
-define the messages exchanged with the app.
+define version 1 of the bridge protocol.
+It uses newline-delimited JSON.
+Firmware codes, bridge messages, MCP, and logs count keys from 0.
+For example, key 7 is `ACT06`.
