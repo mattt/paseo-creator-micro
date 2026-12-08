@@ -136,6 +136,9 @@ public struct KeypadView: View {
     private func glow(_ slot: Slot, _ state: KeypadLightState) -> some View {
         if let light = light(of: slot, state) {
             KeyGlow(light: light)
+        } else {
+            // An empty view would leave the row, and the row's other glows would move off their keys.
+            Color.clear
         }
     }
 
