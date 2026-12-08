@@ -120,8 +120,11 @@ The firmware's codes for the keys count from 0.
 Key 7 cycles through the agents that need action, longest waiting first,
 and opens each one once before it starts over.
 By default, the underglow shows the next agent's state:
-red for a failure, breathing yellow for input, green for an unread result,
-and off when nothing needs action.
+
+| <img alt="The keypad with a green light around its edge" src=".github/keypad-unread.png" width="180" /> | <img alt="The keypad with a yellow light around its edge" src=".github/keypad-needs-input.png" width="180" /> | <img alt="The keypad with a red light around its edge" src=".github/keypad-failed.png" width="180" /> | <img alt="The keypad with no light around its edge" src=".github/keypad-idle.png" width="180" /> |
+| :---: | :---: | :---: | :---: |
+| Unread result | Needs input (breathing) | Failed | Nothing needs action |
+
 On the custom layer, key 7 shows the same colors.
 Subagents are left out unless you turn on **Include subagents**.
 

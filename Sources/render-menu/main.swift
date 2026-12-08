@@ -2,6 +2,7 @@
 //
 //     swift run render-menu <folder>
 //
+// It also renders the README's pictures of the keypad, as keypad-*.png.
 // The samples use made-up data. The tool starts no session and touches no socket, port, or keypad.
 import AppKit
 import CreatorMicro
@@ -99,6 +100,19 @@ let samples: [Sample] = {
     ]
 }()
 
+/// Writes a view to a PNG file in the folder, at two pixels per point.
+@MainActor
+func render(_ view: some View, to name: String) throws {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 2
+    guard let image = renderer.cgImage,
+        let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    try data.write(to: folder.appendingPathComponent("\(name).png"))
+}
+
 for sample in samples {
     for (scheme, contrast, suffix) in [
         (ColorScheme.light, ColorSchemeContrast.standard, "light"),
@@ -112,15 +126,64 @@ for sample in samples {
                 .environment(\.keypadLightTime, sample.time)
                 .environment(\.colorScheme, scheme)
                 .environment(\._colorSchemeContrast, contrast)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            guard let image = renderer.cgImage,
-                let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-            else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            try data.write(to: folder.appendingPathComponent("\(sample.name)-\(suffix).png"))
+            try render(view, to: "\(sample.name)-\(suffix)")
         }
     }
 }
-print("Rendered \(samples.count * 4) images to \(folder.path)")
+
+/// The plugin's default lights, from `Plugin/shared/settings.ts`.
+enum PluginLight {
+    static let failed = ZoneLight(color: LightColor(packed: 0xFF2D2D), brightness: 0.5)
+    static let needsInput = ZoneLight(
+        color: LightColor(packed: 0xFFD000),
+        effect: .breathing,
+        brightness: 0.6,
+        speed: 0.6
+    )
+    static let done = ZoneLight(color: LightColor(packed: 0x2DFF6A), brightness: 0.3)
+    static let off = ZoneLight(color: .black, effect: .off, brightness: 0)
+    static let navigation = ZoneLight(color: .white, brightness: 0.15)
+    static let keysZone = ZoneLight(color: .white, brightness: 0.1)
+}
+
+/// A picture of the keypad for the README, on the stock layer, where keys 0–5 show their own lights.
+struct KeypadPicture {
+    var name: String
+    var ring = PluginLight.off
+
+    var lights: DesiredLights {
+        var lights = DesiredLights()
+        lights.set(
+            (0 ..< 6).map {
+                KeyLight(key: $0, color: PluginLight.navigation.color, brightness: PluginLight.navigation.brightness)
+            }
+        )
+        lights.zones = ZoneLights(keys: PluginLight.keysZone, ambient: ring)
+        return lights
+    }
+}
+
+let pictures = [
+    KeypadPicture(name: "unread", ring: PluginLight.done),
+    KeypadPicture(name: "needs-input", ring: PluginLight.needsInput),
+    KeypadPicture(name: "failed", ring: PluginLight.failed),
+    KeypadPicture(name: "idle"),
+]
+
+for picture in pictures {
+    try MainActor.assumeIsolated {
+        // The background is clear, and the light scheme's glow also shows on GitHub's dark theme.
+        // Breathing lights are at their brightest halfway through their period.
+        let period = KeypadLightState(lights: picture.lights, lightableKeys: nil, connected: true).ring?.period
+        let view = KeypadView(
+            lights: picture.lights,
+            lightableKeys: InputLayers.stockLightableKeys,
+            connected: true
+        )
+        .fixedSize()
+        .environment(\.keypadLightTime, (period ?? 0) / 2)
+        .environment(\.colorScheme, .light)
+        try render(view, to: "keypad-\(picture.name)")
+    }
+}
+print("Rendered \(samples.count * 4 + pictures.count) images to \(folder.path)")
